@@ -17,8 +17,4 @@ targets:
         PRODUCT_NAME: Mercedes HFP Player
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: YES
-<<<<<<< HEAD
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Das Mikrofon wird für die Bluetooth-Freisprecheinrichtung benötigt."
-=======
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Das Mikrofon wird für die Bluetooth-Freisprecheinrichtung benötigt."
->>>>>>> 77f55941e50886152acba61544eb16b78e07061a
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Mikrofonzugriff für Bluetooth-Freisprechfunktion"
