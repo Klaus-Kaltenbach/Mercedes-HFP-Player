@@ -54,7 +54,7 @@ struct HFPPlayerView: View {
             try audioSession.setCategory(
                 .playAndRecord,
                 mode: .default,
-                options: [.allowBluetoothHFP]
+                options: [.allowBluetooth]
             )
 
             try audioSession.setActive(true)
