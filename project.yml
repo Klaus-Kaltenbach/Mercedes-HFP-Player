@@ -1,0 +1,17 @@
+iOS: "17.0"
+
+targets:
+  MercedesHFPPlayer:
+    type: application
+    platform: iOS
+    sources:
+      - HFPPlayer.swift
+      - MercedesHFPPlayerApp.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.mercedes.hfpplayer
+        PRODUCT_NAME: Mercedes HFP Player
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_NSAppleMusicUsageDescription: "Die App benötigt Zugriff auf die Musikwiedergabe."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Das Mikrofon wird für die Bluetooth-Freisprecheinrichtung benötigt."
