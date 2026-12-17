@@ -36,35 +36,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Mercedes-HFP-Player
-          path: build/Build/Products/Debug-iphoneos/MercedesHFPPlayer.appname: Build iOS App
-
-on:
-  push:
-    branches:
-      - main
-  workflow_dispatch:
-
-jobs:
-  build:
-    runs-on: macos-15-intel
-
-    steps:
-      - name: Repository auschecken
-        uses: actions/checkout@v4
-
-      - name: XcodeGen installieren
-        run: brew install xcodegen
-
-      - name: Xcode-Projekt erzeugen
-        run: xcodegen generate
-
-      - name: iOS-App bauen
-        run: |
-          xcodebuild \
-            -project MercedesHFPPlayer.xcodeproj \
-            -scheme MercedesHFPPlayer \
-            -sdk iphoneos \
-            -configuration Debug \
-            -destination 'generic/platform=iOS' \
-            CODE_SIGNING_ALLOWED=NO \
-            build
+          path: build/Build/Products/Debug-iphoneos/MercedesHFPPlayer.app
