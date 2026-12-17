@@ -36,4 +36,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Mercedes-HFP-Player
-          path: build/Build/Products/Debug-iphoneos/MercedesHFPPlayer.app
+          path: build/Build/Products/Debug-iphoneos/*.app
