@@ -1,64 +1,132 @@
-import UIKit
 import SwiftUI
 import AVFAudio
 import MediaPlayer
+import Combine
+import UIKit
 
 struct HFPPlayerView: View {
-    @State private var status = "Noch nicht aktiviert"
-    @State private var routeInfo = "Keine Informationen"
-    @State private var isHFPActive = false
+    @State private var sessionIsActive = false
+    @State private var routeInfo = "Audioausgang wird ermittelt …"
+    @State private var isHFPOutputConnected = false
+    @State private var testMessage = "Noch kein Testton abgespielt."
     @State private var testTonePlayer: AVAudioPlayer?
 
     private let audioSession = AVAudioSession.sharedInstance()
 
     var body: some View {
-        VStack(spacing: 25) {
-            Text("Mercedes HFP Player")
-                .font(.largeTitle)
-                .bold()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Mercedes HFP Player")
+                        .font(.largeTitle.bold())
+                        .fixedSize(horizontal: false, vertical: true)
 
-            Text("Bluetooth-Audiotest")
-                .font(.headline)
+                    Text("Bluetooth-Freisprechkanal prüfen")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.bottom, 4)
 
-            Button("HFP-Audio aktivieren") {
-                activateHFP()
+                sectionCard(title: "HFP-Verbindung", symbol: "phone.connection") {
+                    Button(action: activateHFP) {
+                        Label(
+                            sessionIsActive ? "HFP erneut aktivieren" : "HFP-Audio aktivieren",
+                            systemImage: "antenna.radiowaves.left.and.right"
+                        )
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+
+                    infoRow(
+                        message: sessionIsActive
+                            ? "Audio-Session ist aktiviert."
+                            : "Noch nicht aktiviert.",
+                        symbol: sessionIsActive ? "checkmark.circle.fill" : "info.circle.fill",
+                        tint: sessionIsActive ? .green : .secondary
+                    )
+                }
+
+                sectionCard(title: "Audioausgang", symbol: "hifispeaker") {
+                    Text("Wähle hier die Mercedes-Freisprecheinrichtung aus.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    HStack {
+                        Label("Ausgabegerät wählen", systemImage: "airplayaudio")
+                            .font(.body)
+
+                        Spacer(minLength: 12)
+
+                        HFPRoutePicker()
+                            .frame(width: 52, height: 44)
+                            .accessibilityLabel("Bluetooth-Audioausgang auswählen")
+                    }
+                    .padding(.horizontal, 12)
+                    .background(
+                        Color(uiColor: .tertiarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: 12)
+                    )
+
+                    Button(action: updateRoute) {
+                        Label("Ausgang aktualisieren", systemImage: "arrow.clockwise")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
+
+                    infoRow(
+                        message: routeInfo,
+                        symbol: isHFPOutputConnected ? "checkmark.circle.fill" : "bluetooth.slash",
+                        tint: isHFPOutputConnected ? .green : .orange
+                    )
+                }
+
+                sectionCard(title: "Testton", symbol: "waveform") {
+                    Button(action: playTestTone) {
+                        Label("Testton abspielen", systemImage: "play.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(!sessionIsActive || !isHFPOutputConnected)
+
+                    Text(testtonHinweis)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    infoRow(
+                        message: testMessage,
+                        symbol: "speaker.wave.2",
+                        tint: .secondary
+                    )
+                }
             }
-            .buttonStyle(.borderedProminent)
-
-            Text(status)
-                .foregroundColor(.blue)
-                .multilineTextAlignment(.center)
-
-            Divider()
-
-            Text("Bluetooth-Audioausgang")
-                .font(.headline)
-
-            HFPRoutePicker()
-
-            Button("Audioausgang aktualisieren") {
-                updateRoute()
-            }
-            .buttonStyle(.bordered)
-
-            Text(routeInfo)
-                .font(.footnote)
-                .multilineTextAlignment(.center)
-
-            Divider()
-
-            Button("Testton abspielen") {
-                playTestTone()
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(!isHFPActive)
-
-            Text("Spielt einen kurzen 1-kHz-Testton ab.")
-                .font(.footnote)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
+            .padding(16)
         }
-        .padding()
+        .background(Color(uiColor: .systemGroupedBackground))
+        .onAppear(perform: updateRoute)
+        .onReceive(
+            NotificationCenter.default.publisher(
+                for: AVAudioSession.routeChangeNotification
+            )
+        ) { _ in
+            updateRoute()
+        }
+    }
+
+    private var testtonHinweis: String {
+        if !sessionIsActive {
+            return "Aktiviere zuerst HFP-Audio."
+        }
+
+        if !isHFPOutputConnected {
+            return "Verbinde das iPhone mit dem Mercedes und wähle ihn als Audioausgang."
+        }
+
+        return "Der kurze Testton wird über den angezeigten Ausgang abgespielt."
     }
 
     private func activateHFP() {
@@ -70,51 +138,11 @@ struct HFPPlayerView: View {
             )
 
             try audioSession.setActive(true)
-
-            isHFPActive = true
-            status = "HFP-Audio aktiviert. Wähle bei Bedarf Mercedes als Ausgabe."
+            sessionIsActive = true
             updateRoute()
         } catch {
-            isHFPActive = false
-            status = "Fehler beim Aktivieren: \(error.localizedDescription)"
-        }
-    }
-
-    private func playTestTone() {
-        guard isHFPActive else {
-            status = "Bitte zuerst HFP-Audio aktivieren."
-            return
-        }
-
-        do {
-            let player = try AVAudioPlayer(data: makeTestToneWAV())
-            player.volume = 0.35
-            player.prepareToPlay()
-
-            testTonePlayer = player
-
-            guard player.play() else {
-                status = "Der Testton konnte nicht gestartet werden."
-                return
-            }
-
-            let outputs = audioSession.currentRoute.outputs
-            let outputNames = outputs.map(\.portName).joined(separator: ", ")
-            let isBluetoothHFP = outputs.contains {
-                $0.portType == .bluetoothHFP
-            }
-
-            updateRoute()
-
-            if isBluetoothHFP {
-                status = "Testton läuft über Bluetooth-HFP (\(outputNames))."
-            } else if outputNames.isEmpty {
-                status = "Testton gestartet. Der Audioausgang ist nicht erkennbar."
-            } else {
-                status = "Testton gestartet, aber aktueller Ausgang: \(outputNames). Wähle Mercedes im Ausgabemenü."
-            }
-        } catch {
-            status = "Fehler beim Erzeugen des Testtons: \(error.localizedDescription)"
+            sessionIsActive = false
+            testMessage = "Fehler beim Aktivieren: \(error.localizedDescription)"
         }
     }
 
@@ -122,29 +150,65 @@ struct HFPPlayerView: View {
         let outputs = audioSession.currentRoute.outputs
         let inputs = audioSession.availableInputs ?? []
 
-        var information = "Aktuelle Audioausgänge:\n"
-
-        if outputs.isEmpty {
-            information += "- Keine\n"
-        } else {
-            for output in outputs {
-                information += "- \(output.portName)\n"
-                information += "  Typ: \(output.portType.rawValue)\n"
-            }
+        let hfpOutput = outputs.first {
+            $0.portType == .bluetoothHFP
         }
 
-        information += "\nVerfügbare Eingänge:\n"
+        isHFPOutputConnected = (hfpOutput != nil)
 
-        if inputs.isEmpty {
-            information += "- Keine\n"
+        if let hfpOutput {
+            routeInfo = "\(hfpOutput.portName)\nBluetooth-HFP verbunden"
+        } else if outputs.isEmpty {
+            routeInfo = "Kein aktiver Audioausgang gemeldet.\nMercedes-HFP ist nicht verbunden."
         } else {
-            for input in inputs {
-                information += "- \(input.portName)\n"
-                information += "  Typ: \(input.portType.rawValue)\n"
+            let currentOutputs = outputs.map {
+                "\($0.portName) — \($0.portType.rawValue)"
             }
+            routeInfo = currentOutputs.joined(separator: "\n")
+            routeInfo += "\n\nMercedes-HFP ist aktuell nicht verbunden."
         }
 
-        routeInfo = information
+        if !inputs.isEmpty {
+            let inputNames = inputs.map {
+                "\($0.portName) — \($0.portType.rawValue)"
+            }
+            routeInfo += "\n\nVerfügbare Eingänge:\n"
+            routeInfo += inputNames.joined(separator: "\n")
+        }
+    }
+
+    private func playTestTone() {
+        guard sessionIsActive else {
+            testMessage = "Testton nicht gestartet: HFP-Audio ist nicht aktiviert."
+            return
+        }
+
+        guard isHFPOutputConnected else {
+            testMessage = "Testton nicht gestartet: Kein Bluetooth-HFP-Ausgang verbunden."
+            updateRoute()
+            return
+        }
+
+        do {
+            let player = try AVAudioPlayer(data: makeTestToneWAV())
+            player.volume = 0.35
+            player.prepareToPlay()
+            testTonePlayer = player
+
+            guard player.play() else {
+                testMessage = "Der Testton konnte nicht gestartet werden."
+                return
+            }
+
+            let outputName = audioSession.currentRoute.outputs
+                .first(where: { $0.portType == .bluetoothHFP })?
+                .portName ?? "Bluetooth-HFP"
+
+            testMessage = "Testton läuft über \(outputName)."
+            updateRoute()
+        } catch {
+            testMessage = "Fehler beim Erzeugen des Testtons: \(error.localizedDescription)"
+        }
     }
 
     private func makeTestToneWAV() -> Data {
@@ -182,7 +246,7 @@ struct HFPPlayerView: View {
         wavData.append(contentsOf: "WAVE".utf8)
         wavData.append(contentsOf: "fmt ".utf8)
         appendUInt32LE(16, to: &wavData)
-        appendUInt16LE(1, to: &wavData) // PCM
+        appendUInt16LE(1, to: &wavData)
         appendUInt16LE(channels, to: &wavData)
         appendUInt32LE(sampleRate, to: &wavData)
         appendUInt32LE(byteRate, to: &wavData)
@@ -205,6 +269,50 @@ struct HFPPlayerView: View {
         data.append(UInt8((value >> 8) & 0x000000FF))
         data.append(UInt8((value >> 16) & 0x000000FF))
         data.append(UInt8((value >> 24) & 0x000000FF))
+    }
+
+    private func sectionCard<Content: View>(
+        title: String,
+        symbol: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label(title, systemImage: symbol)
+                .font(.headline)
+
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(
+            Color(uiColor: .secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 18)
+        )
+    }
+
+    private func infoRow(
+        message: String,
+        symbol: String,
+        tint: Color
+    ) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: symbol)
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(
+            Color(uiColor: .tertiarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 12)
+        )
     }
 }
 
