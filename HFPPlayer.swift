@@ -2,16 +2,43 @@ import SwiftUI
 import AVFAudio
 import MediaPlayer
 import Combine
+import UniformTypeIdentifiers
 import UIKit
+
+private final class HFPPlaybackDelegate: NSObject, AVAudioPlayerDelegate {
+    var onFinish: (() -> Void)?
+
+    func audioPlayerDidFinishPlaying(
+        _ player: AVAudioPlayer,
+        successfully flag: Bool
+    ) {
+        DispatchQueue.main.async {
+            self.onFinish?()
+        }
+    }
+}
 
 struct HFPPlayerView: View {
     @State private var sessionIsActive = false
     @State private var routeInfo = "Audioausgang wird ermittelt …"
     @State private var isHFPOutputConnected = false
-    @State private var testMessage = "Noch kein Testton abgespielt."
+
+    @State private var showAudioImporter = false
+    @State private var selectedAudioURL: URL?
+    @State private var hasSecurityScopedAccess = false
+    @State private var musicPlayer: AVAudioPlayer?
+    @State private var isMusicPlaying = false
+    @State private var musicMessage = "Noch keine Audiodatei ausgewählt."
+
     @State private var testTonePlayer: AVAudioPlayer?
+    @State private var testMessage = "Noch kein Testton abgespielt."
+    @State private var playbackDelegate = HFPPlaybackDelegate()
 
     private let audioSession = AVAudioSession.sharedInstance()
+
+    private var canPlayOverHFP: Bool {
+        sessionIsActive && isHFPOutputConnected
+    }
 
     var body: some View {
         ScrollView {
@@ -21,9 +48,10 @@ struct HFPPlayerView: View {
                         .font(.largeTitle.bold())
                         .fixedSize(horizontal: false, vertical: true)
 
-                    Text("Bluetooth-Freisprechkanal prüfen")
+                    Text("Audio über die Bluetooth-Freisprechanlage testen")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.bottom, 4)
 
@@ -40,7 +68,7 @@ struct HFPPlayerView: View {
 
                     infoRow(
                         message: sessionIsActive
-                            ? "Audio-Session ist aktiviert."
+                            ? "Audio-Session aktiviert."
                             : "Noch nicht aktiviert.",
                         symbol: sessionIsActive ? "checkmark.circle.fill" : "info.circle.fill",
                         tint: sessionIsActive ? .green : .secondary
@@ -48,7 +76,7 @@ struct HFPPlayerView: View {
                 }
 
                 sectionCard(title: "Audioausgang", symbol: "hifispeaker") {
-                    Text("Wähle hier die Mercedes-Freisprecheinrichtung aus.")
+                    Text("Wähle die Mercedes-Freisprechanlage als Ausgabe.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -83,6 +111,60 @@ struct HFPPlayerView: View {
                     )
                 }
 
+                sectionCard(title: "Musikdatei", symbol: "music.note") {
+                    Button {
+                        showAudioImporter = true
+                    } label: {
+                        Label(
+                            selectedAudioURL == nil
+                                ? "MP3 aus Dateien auswählen"
+                                : "Andere Audiodatei auswählen",
+                            systemImage: "folder"
+                        )
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+
+                    if let selectedAudioURL {
+                        Text(selectedAudioURL.lastPathComponent)
+                            .font(.subheadline.weight(.medium))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    HStack(spacing: 12) {
+                        Button(action: toggleMusicPlayback) {
+                            Label(
+                                isMusicPlaying ? "Pause" : "Abspielen",
+                                systemImage: isMusicPlaying ? "pause.fill" : "play.fill"
+                            )
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .disabled(musicPlayer == nil || !canPlayOverHFP)
+
+                        Button(action: stopMusicPlayback) {
+                            Label("Stopp", systemImage: "stop.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                        .disabled(musicPlayer == nil)
+                    }
+
+                    Text(musicPlaybackHint)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    infoRow(
+                        message: musicMessage,
+                        symbol: isMusicPlaying ? "waveform" : "music.note",
+                        tint: isMusicPlaying ? .green : .secondary
+                    )
+                }
+
                 sectionCard(title: "Testton", symbol: "waveform") {
                     Button(action: playTestTone) {
                         Label("Testton abspielen", systemImage: "play.fill")
@@ -90,12 +172,7 @@ struct HFPPlayerView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
-                    .disabled(!sessionIsActive || !isHFPOutputConnected)
-
-                    Text(testtonHinweis)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .disabled(!canPlayOverHFP)
 
                     infoRow(
                         message: testMessage,
@@ -115,9 +192,19 @@ struct HFPPlayerView: View {
         ) { _ in
             updateRoute()
         }
+        .fileImporter(
+            isPresented: $showAudioImporter,
+            allowedContentTypes: [.audio]
+        ) { result in
+            importAudioFile(result)
+        }
     }
 
-    private var testtonHinweis: String {
+    private var musicPlaybackHint: String {
+        if musicPlayer == nil {
+            return "Wähle zuerst eine MP3- oder andere unterstützte Audiodatei."
+        }
+
         if !sessionIsActive {
             return "Aktiviere zuerst HFP-Audio."
         }
@@ -126,7 +213,7 @@ struct HFPPlayerView: View {
             return "Verbinde das iPhone mit dem Mercedes und wähle ihn als Audioausgang."
         }
 
-        return "Der kurze Testton wird über den angezeigten Ausgang abgespielt."
+        return "Die Datei wird über den angezeigten Bluetooth-HFP-Ausgang abgespielt."
     }
 
     private func activateHFP() {
@@ -142,7 +229,7 @@ struct HFPPlayerView: View {
             updateRoute()
         } catch {
             sessionIsActive = false
-            testMessage = "Fehler beim Aktivieren: \(error.localizedDescription)"
+            musicMessage = "HFP-Fehler: \(error.localizedDescription)"
         }
     }
 
@@ -175,16 +262,115 @@ struct HFPPlayerView: View {
             routeInfo += "\n\nVerfügbare Eingänge:\n"
             routeInfo += inputNames.joined(separator: "\n")
         }
+
+        if !isHFPOutputConnected, musicPlayer?.isPlaying == true {
+            musicPlayer?.pause()
+            isMusicPlaying = false
+            musicMessage = "Pausiert: Die Bluetooth-HFP-Verbindung wurde getrennt."
+        }
     }
 
-    private func playTestTone() {
-        guard sessionIsActive else {
-            testMessage = "Testton nicht gestartet: HFP-Audio ist nicht aktiviert."
+    private func importAudioFile(_ result: Result<URL, Error>) {
+        do {
+            let url = try result.get()
+            releaseCurrentAudioFile()
+
+            let accessStarted = url.startAccessingSecurityScopedResource()
+
+            do {
+                let player = try AVAudioPlayer(contentsOf: url)
+                player.prepareToPlay()
+
+                playbackDelegate.onFinish = {
+                    isMusicPlaying = false
+                    musicMessage = "Wiedergabe beendet."
+                }
+                player.delegate = playbackDelegate
+
+                selectedAudioURL = url
+                hasSecurityScopedAccess = accessStarted
+                musicPlayer = player
+                isMusicPlaying = false
+                musicMessage = "Bereit: \(url.lastPathComponent)"
+            } catch {
+                if accessStarted {
+                    url.stopAccessingSecurityScopedResource()
+                }
+                throw error
+            }
+        } catch {
+            musicMessage = "Datei konnte nicht geöffnet werden: \(error.localizedDescription)"
+        }
+    }
+
+    private func toggleMusicPlayback() {
+        guard canPlayOverHFP else {
+            musicMessage = "Wiedergabe nicht gestartet: Mercedes-HFP ist nicht verbunden."
+            updateRoute()
             return
         }
 
-        guard isHFPOutputConnected else {
-            testMessage = "Testton nicht gestartet: Kein Bluetooth-HFP-Ausgang verbunden."
+        guard let musicPlayer else {
+            musicMessage = "Wähle zuerst eine Audiodatei aus."
+            return
+        }
+
+        if musicPlayer.isPlaying {
+            musicPlayer.pause()
+            isMusicPlaying = false
+            musicMessage = "Pausiert."
+            return
+        }
+
+        if musicPlayer.currentTime >= musicPlayer.duration {
+            musicPlayer.currentTime = 0
+        }
+
+        musicPlayer.volume = 0.7
+
+        guard musicPlayer.play() else {
+            isMusicPlaying = false
+            musicMessage = "Wiedergabe konnte nicht gestartet werden."
+            return
+        }
+
+        isMusicPlaying = true
+        let outputName = audioSession.currentRoute.outputs
+            .first(where: { $0.portType == .bluetoothHFP })?
+            .portName ?? "Bluetooth-HFP"
+
+        musicMessage = "Wiedergabe über \(outputName)."
+    }
+
+    private func stopMusicPlayback() {
+        musicPlayer?.stop()
+        musicPlayer?.currentTime = 0
+        isMusicPlaying = false
+
+        if let selectedAudioURL {
+            musicMessage = "Bereit: \(selectedAudioURL.lastPathComponent)"
+        } else {
+            musicMessage = "Noch keine Audiodatei ausgewählt."
+        }
+    }
+
+    private func releaseCurrentAudioFile() {
+        musicPlayer?.stop()
+        musicPlayer = nil
+        playbackDelegate.onFinish = nil
+        isMusicPlaying = false
+
+        if hasSecurityScopedAccess, let selectedAudioURL {
+            selectedAudioURL.stopAccessingSecurityScopedResource()
+        }
+
+        selectedAudioURL = nil
+        hasSecurityScopedAccess = false
+    }
+
+    private func playTestTone() {
+        guard canPlayOverHFP else {
+            testMessage = "Testton nicht gestartet: Mercedes-HFP ist nicht verbunden."
             updateRoute()
             return
         }
@@ -207,7 +393,7 @@ struct HFPPlayerView: View {
             testMessage = "Testton läuft über \(outputName)."
             updateRoute()
         } catch {
-            testMessage = "Fehler beim Erzeugen des Testtons: \(error.localizedDescription)"
+            testMessage = "Testton-Fehler: \(error.localizedDescription)"
         }
     }
 
